@@ -1,0 +1,1 @@
+-- The portal database is created by the MySQL container from docker-compose.yml.

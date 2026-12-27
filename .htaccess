@@ -1,0 +1,6 @@
+# Fallback for hosts where the domain must point at this folder instead of /public.
+# Sends every request into /public so the app files stay unreachable from the web.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

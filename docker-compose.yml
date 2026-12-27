@@ -1,0 +1,91 @@
+# Local test environment for the SAGU portals.
+#   docker compose up -d --build      then open http://localhost:8080
+#   docker compose --profile dev up   adds the Vite dev server for live reloading while editing React
+name: gumi-portal
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    volumes:
+      - .:/var/www/html
+      # PHP libraries live on the container's own disk: reading ~8,000 vendor files through the
+      # Windows bind mount made every request take 5-7 seconds. Installed by the entrypoint on first start.
+      - vendor:/var/www/html/vendor
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: gumi_portal
+      DB_USERNAME: gumi
+      DB_PASSWORD: secret
+      # Public admissions site: http://apply.localhost:8080
+      APPLY_DOMAIN: apply.localhost
+      APPLY_URL: http://apply.localhost:8080
+      # Unzipping into the Windows bind mount is slow; the default 300s limit aborts install.
+      COMPOSER_PROCESS_TIMEOUT: "0"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      assets:
+        condition: service_completed_successfully
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html:ro
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+
+  mysql:
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: gumi_portal
+      MYSQL_USER: gumi
+      MYSQL_PASSWORD: secret
+      TZ: Africa/Lagos
+    ports:
+      - "3307:3306" # connect from your machine (e.g. HeidiSQL, TablePlus) on port 3307
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Builds the React frontend once into public/build, the same files you upload to cPanel.
+  assets:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: sh -c "npm ci --no-audit --no-fund && rm -f public/hot && npm run build"
+
+  # Optional: live-reloading frontend while you edit. Stop it and delete public/hot to go back to built assets.
+  vite:
+    image: node:22-alpine
+    profiles: ["dev"]
+    working_dir: /app
+    volumes:
+      - .:/app
+    environment:
+      VITE_POLLING: "1"
+    ports:
+      - "5173:5173"
+    command: sh -c "npm ci --no-audit --no-fund && npm run dev"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025" # view outgoing emails at http://localhost:8025
+
+volumes:
+  mysql-data:
+  vendor:
